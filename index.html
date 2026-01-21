@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Typing Test</title>
+    <style>
+        :root {
+            --bg-color: #323437;
+            --text-color: #646669;
+            --highlight-color: #e2b714;
+            --correct-color: #d1d0c5;
+            --error-color: #ca4754;
+            --overlay-bg: rgba(0,0,0,0.95);
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* --- SCREENS --- */
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            position: fixed;
+            top: 0; left: 0;
+            background: var(--bg-color);
+            z-index: 50;
+        }
+
+        /* Active screen is visible */
+        .screen.active {
+            display: flex;
+        }
+
+        /* --- SETUP SCREEN --- */
+        textarea {
+            width: 80%;
+            height: 40%;
+            background: #2c2e31;
+            color: var(--correct-color);
+            border: 2px solid var(--text-color);
+            padding: 15px;
+            font-size: 1rem;
+            font-family: inherit;
+            border-radius: 8px;
+            resize: none;
+            outline: none;
+        }
+
+        /* --- GAME CONTAINER --- */
+        #game-container {
+            width: 90%;
+            max-width: 800px;
+            position: relative;
+            max-height: 80vh;
+            overflow-y: auto; /* Allows scrolling */
+            padding: 10px;
+            scrollbar-width: none; 
+        }
+
+        #display-text {
+            font-size: 1.5rem;
+            line-height: 2.2rem;
+            /* CRITICAL: This preserves new lines and spaces */
+            white-space: pre-wrap; 
+            cursor: text;
+            padding-bottom: 100px;
+            word-break: break-word;
+        }
+
+        .char {
+            position: relative;
+            transition: color 0.1s;
+        }
+        .correct { color: var(--correct-color); }
+        .incorrect { color: var(--error-color); text-decoration: underline; }
+        
+        /* Cursor Styling */
+        .active {
+            border-left: 2px solid var(--highlight-color);
+            background-color: rgba(226, 183, 20, 0.1);
+        }
+
+        /* If the character is a newline, we give the cursor a specific width 
+           so you can see it at the end of the line */
+        .char.newline.active {
+            border-left: 2px solid var(--highlight-color);
+            display: inline-block;
+            width: 10px; 
+        }
+
+        /* --- INPUT TRAP --- */
+        #input-trap {
+            position: absolute;
+            opacity: 0;
+            top: 0; left: 0;
+            height: 100%; width: 100%;
+            z-index: 10;
+            cursor: default;
+        }
+
+        /* --- BUTTONS --- */
+        button {
+            margin-top: 20px;
+            padding: 15px 30px;
+            background: var(--highlight-color);
+            color: #000;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 1.2rem;
+            border-radius: 5px;
+        }
+        
+        h1 { margin-bottom: 10px; color: var(--correct-color); }
+        p { font-size: 1.5rem; color: var(--correct-color); margin: 10px 0; }
+        .stat-label { font-size: 1rem; color: var(--text-color); }
+
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen" class="screen active">
+        <h1>Paste Your Text</h1>
+        <textarea id="user-input" placeholder="Paste your text here...">Respected Senior Sir 
+Kasa Vivek 
+Second Semester 
+Computer Science and Engineering 
+Vinukonda 
+Andhra Pradesh 
+All India Rank : 11894
+Category : GEN-EWS 
+Hostel : B(Chitrakot)
+Room Number : 17
+National Institute of Technology Raipur,
+Sir.</textarea>
+        <button onclick="startGame()">Start Test</button>
+    </div>
+
+    <div id="game-container">
+        <div id="display-text"></div>
+        <input type="text" id="input-trap" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    </div>
+
+    <div id="result-screen" class="screen" style="background: var(--overlay-bg);">
+        <h1>Result</h1>
+        <div>
+            <span class="stat-label">Time:</span>
+            <p><span id="time-display">0.00</span>s</p>
+        </div>
+        <div>
+            <span class="stat-label">Accuracy:</span>
+            <p><span id="acc-display">100</span>%</p>
+        </div>
+        <button onclick="resetToSetup()">New Text</button>
+        <button onclick="restartSameText()" style="background: #fff;">Retry</button>
+    </div>
+
+    <script>
+        // --- STATE ---
+        let targetText = "";
+        let currentIndex = 0;
+        let startTime = null;
+        let timerRunning = false;
+        let errorCount = 0;
+
+        // --- DOM ELEMENTS ---
+        const setupScreen = document.getElementById('setup-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const displayDiv = document.getElementById('display-text');
+        const inputTrap = document.getElementById('input-trap');
+        const userInput = document.getElementById('user-input');
+        const container = document.getElementById('game-container');
+
+        // --- SETUP FUNCTIONS ---
+        function startGame() {
+            // Get text and trim only start/end whitespace, preserve internal newlines
+            const raw = userInput.value;
+            if(!raw.trim()) return alert("Please enter some text!");
+            
+            // Normalize line endings to simple \n
+            targetText = raw.replace(/\r\n/g, "\n").trim();
+            
+            setupScreen.classList.remove('active');
+            resultScreen.classList.remove('active');
+            
+            resetVariables();
+            renderText();
+            
+            // Focus trap
+            setTimeout(() => inputTrap.focus(), 100);
+        }
+
+        function resetVariables() {
+            currentIndex = 0;
+            startTime = null;
+            timerRunning = false;
+            errorCount = 0;
+        }
+
+        function restartSameText() {
+            resultScreen.classList.remove('active');
+            resetVariables();
+            renderText();
+            inputTrap.focus();
+        }
+
+        function resetToSetup() {
+            resultScreen.classList.remove('active');
+            setupScreen.classList.add('active');
+        }
+
+        function renderText() {
+            displayDiv.innerHTML = '';
+            targetText.split('').forEach(char => {
+                const span = document.createElement('span');
+                span.innerText = char;
+                span.classList.add('char');
+                
+                // Mark newlines specifically so we can see the cursor at end of line
+                if (char === '\n') {
+                    span.classList.add('newline');
+                    // We intentionally leave innerText as \n, but CSS white-space handles it
+                }
+                
+                displayDiv.appendChild(span);
+            });
+            
+            // Activate first char
+            if(displayDiv.children[0]) displayDiv.children[0].classList.add('active');
+        }
+
+        // --- GAME LOGIC ---
+        inputTrap.addEventListener('input', (e) => {
+            if (!timerRunning) {
+                startTime = new Date();
+                timerRunning = true;
+            }
+
+            const inputChar = e.data;
+            const inputType = e.inputType;
+            inputTrap.value = ''; // Clear immediately
+
+            // 1. Handle Backspace
+            if (inputType === 'deleteContentBackward') {
+                if (currentIndex > 0) {
+                    // Check if we are deleting an error or a correct char (optional logic)
+                    // For now, just move cursor back
+                    removeClass(currentIndex, 'active');
+                    currentIndex--;
+                    removeClass(currentIndex, 'correct');
+                    removeClass(currentIndex, 'incorrect');
+                    addClass(currentIndex, 'active');
+                }
+                return;
+            }
+
+            // 2. Handle "Enter" key on mobile
+            // Mobile keyboards send inputType 'insertLineBreak' when Enter is pressed
+            let charCode = inputChar;
+            
+            if (inputType === 'insertLineBreak') {
+                charCode = '\n';
+            } else {
+                // Block multi-character input (swiping/paste)
+                if (!inputChar || inputChar.length > 1) return;
+            }
+
+            // 3. Comparison Logic
+            const targetChar = targetText[currentIndex];
+            const charSpan = displayDiv.children[currentIndex];
+
+            if (charCode === targetChar) {
+                charSpan.classList.add('correct');
+            } else {
+                charSpan.classList.add('incorrect');
+                errorCount++; // Increment error for accuracy
+            }
+
+            // 4. Move Cursor
+            charSpan.classList.remove('active');
+            currentIndex++;
+
+            if (currentIndex < targetText.length) {
+                const nextChar = displayDiv.children[currentIndex];
+                nextChar.classList.add('active');
+                
+                // Auto-scroll logic
+                const charRect = nextChar.getBoundingClientRect();
+                const containerRect = container.getBoundingClientRect();
+                if (charRect.bottom > containerRect.bottom - 50) {
+                    nextChar.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+            } else {
+                finishGame();
+            }
+        });
+
+        // Block Paste & Context Menu
+        inputTrap.addEventListener('paste', (e) => e.preventDefault());
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+        
+        // Mobile "Enter" key support for physical keyboards attached to phones
+        inputTrap.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                // Prevent default form submission if any
+                e.preventDefault();
+                // Manually trigger the input logic for newline
+                // We construct a fake event object
+                const event = new InputEvent('input', {
+                    inputType: 'insertLineBreak',
+                    data: null
+                });
+                inputTrap.dispatchEvent(event);
+            }
+        });
+
+        function finishGame() {
+            const endTime = new Date();
+            const timeDiff = (endTime - startTime) / 1000;
+            
+            // Accuracy Calc
+            const totalChars = targetText.length;
+            // Ensure accuracy doesn't go below 0
+            let accuracy = ((totalChars - errorCount) / totalChars) * 100;
+            if (accuracy < 0) accuracy = 0;
+
+            document.getElementById('time-display').innerText = timeDiff.toFixed(2);
+            document.getElementById('acc-display').innerText = accuracy.toFixed(1);
+            
+            resultScreen.classList.add('active');
+            inputTrap.blur();
+        }
+
+        // Helpers
+        function addClass(index, className) {
+            if (displayDiv.children[index]) displayDiv.children[index].classList.add(className);
+        }
+        function removeClass(index, className) {
+            if (displayDiv.children[index]) displayDiv.children[index].classList.remove(className);
+        }
+
+        // Focus trap when clicking game area
+        container.addEventListener('click', () => {
+            if (!setupScreen.classList.contains('active') && !resultScreen.classList.contains('active')) {
+                inputTrap.focus();
+            }
+        });
+
+    </script>
+</body>
+</html>
